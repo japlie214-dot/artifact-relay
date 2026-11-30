@@ -1,4 +1,4 @@
-/* ===================== REMOTE CONTROL BRIDGE v2 (keep) =====================
+/* ===================== ARTIFACT RELAY BRIDGE v2.3 (keep) ==================
    A per-user, private command channel stored in the app's shared db.
    Paths (relative to `base`, for example "data/users/<your id>/rc"):
      <base>/cmd/<id>      Claude writes  {status:"pending", steps:[...], expires?:epochMs}
@@ -14,7 +14,7 @@
      hard error  -> the command stops, status "error"      (missing element, disabled, timeout...)
      soft failure -> the step reports ok:false and continues (screenshot unavailable)
      warning     -> ok:true plus a "warning" field         (selector matched several elements)      */
-const BRIDGE_VERSION = "2.2";
+const BRIDGE_VERSION = "2.3";
 const BRIDGE_ACTIONS = ["ping", "inspect", "read", "fill", "click", "check", "select", "press", "wait", "wait_for", "text", "call", "screenshot"];
 
 function createBridge(opts) {
@@ -292,7 +292,7 @@ function createBridge(opts) {
       if (BRIDGE_ACTIONS.indexOf(s.action) < 0) return "Step " + (i + 1) + ': unknown action "' + s.action + '". Known actions: ' + BRIDGE_ACTIONS.join(", ");
     }
     if (data.expires !== undefined && !Number.isFinite(Number(data.expires))) return '"expires" must be a number (epoch milliseconds)';
-    if (L.requireAgent && !(typeof data.agent === "string" && data.agent.trim()) && !(typeof data.session === "string" && data.session.trim())) return 'This app needs to know who you are. Put your session name in the "agent" field (the title of your Claude session), for example "agent":"Sales report helper". With the remote-control plugin installed, the session id is added for you.';
+    if (L.requireAgent && !(typeof data.agent === "string" && data.agent.trim()) && !(typeof data.session === "string" && data.session.trim())) return 'This app needs to know who you are. Put your session name in the "agent" field (the title of your Claude session), for example "agent":"Sales report helper". With the Artifact Relay plugin installed, the session id is added for you.';
     for (const k of ["session", "sessionTitle"]) if (data[k] !== undefined && (typeof data[k] !== "string" || data[k].length > 120)) return '"' + k + '" must be a short text';
     if (data.subagent !== undefined && (!data.subagent || typeof data.subagent !== "object" || Array.isArray(data.subagent))) return '"subagent" must be an object like {"id":"...","type":"..."}';
     if (data.agent !== undefined && (typeof data.agent !== "string" || data.agent.length > L.maxAgentChars)) return '"agent" must be a short text (at most ' + L.maxAgentChars + " characters)";
@@ -304,9 +304,9 @@ function createBridge(opts) {
     const res = Object.assign({ status, error: error || null, results: results || [], t: o.now(), holder: o.holder }, extra || {});
     const size = JSON.stringify(res).length;
     if (size > L.maxResultBytes) {
-      res.results = res.results.map((r) => ({ step: r.step, action: r.action, ok: r.ok, error: r.error }));
-      res.error = (res.error ? res.error + " | " : "") + "The full results were too large (" + size + " bytes) and were dropped. Ask for less, for example read with a selector.";
-      if (res.status === "done") res.status = "error";
+      res.results = res.results.map((r) => ({ step: r.step, action: r.action, ok: r.ok, error: r.error, ...(r.snap ? { snap: r.snap } : {}) }));
+      res.truncated = true;
+      res.warning = "The full results were too large (" + size + " bytes) and step payloads were omitted. Steps still ran; ask for less next time (for example, read with a selector).";
     }
     try { await db.doc(P.res + "/" + id).set(res); }
     catch (e) { try { await db.doc(P.res + "/" + id).set({ status: "error", error: "Could not save the result: " + msg(e), results: [], t: o.now() }); } catch (_) {} }
@@ -417,10 +417,16 @@ function createBridge(opts) {
     recover(); setTimeout(recover, L.leaseMs + 2000);
     return true;
   }
+  async function releaseLock(reason) {
+    try { await db.doc(P.lock).delete(); } catch (e) { o.onLog("could not release lock: " + msg(e)); return false; }
+    o.onLock(null);
+    o.onLog(reason || "lock released manually");
+    return true;
+  }
   function pause(b) { S.paused = !!b; o.onState(S.paused ? "paused" : "on", S.paused ? "commands wait until you resume" : "waiting for commands"); }
   function stop() { S.stopped = true; if (S.unsub) { try { S.unsub(); } catch (_) {} } }
 
-  return { start, stop, pause, validate, runStep: (s) => runStep(s, { cmdId: "manual", n: 1 }), paths: P, readLock, lockInfo: async () => lockInfo(await readLock()), holder: o.holder, version: BRIDGE_VERSION, limits: L };
+  return { start, stop, pause, releaseLock, validate, runStep: (s) => runStep(s, { cmdId: "manual", n: 1 }), paths: P, readLock, lockInfo: async () => lockInfo(await readLock()), holder: o.holder, version: BRIDGE_VERSION, limits: L };
 }
 
 /* Optional helper: turn the page (or one element) into a small JPEG data URL with html2canvas. */
@@ -437,4 +443,4 @@ function makeHtml2canvasSnapshot(defaultTarget, o2) {
     return null;
   };
 }
-/* ===================== END REMOTE CONTROL BRIDGE ===================== */
+/* ===================== END ARTIFACT RELAY BRIDGE ================== */

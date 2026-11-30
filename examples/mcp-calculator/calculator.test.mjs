@@ -71,7 +71,7 @@ test('stdio host discovers the app, reads its bundled widget, and calls typed ar
     const { contents: [view] } = await client.readResource({ uri }, timeout);
     assert.equal(view.mimeType, 'text/html;profile=mcp-app');
     assert.match(view.text, /<title>Relay Calculator<\/title>/);
-    for (const part of ['REMOTE CONTROL BRIDGE v2', 'REMOTE CONTROL WIRING', 'relay_db', 'relay_calculate', 'id="rc-state"', 'REMOTE_ACTIONS']) {
+    for (const part of ['ARTIFACT RELAY BRIDGE v2', 'ARTIFACT RELAY WIRING', 'relay_db', 'relay_calculate', 'id="rc-state"', 'REMOTE_ACTIONS']) {
       assert.ok(view.text.includes(part), `the widget should contain ${part}`);
     }
     assert.doesNotMatch(view.text, /<script[^>]+src=|<!-- RELAY_(PANEL|SCRIPTS) -->/);
@@ -121,7 +121,7 @@ test('the unchanged kit bridge runs over MCP: ping, named action, screenshot as 
     const pinged = JSON.parse(ping.content[0].text);
     assert.equal(pinged.status, 'done');
     assert.equal(pinged.results[0].pong, true);
-    assert.equal(pinged.results[0].version, '2.2');
+    assert.equal(pinged.results[0].version, '2.3');
     assert.equal(ping.structuredContent.finished, true);
     // The host may show the agent only structuredContent, so the results must be there too.
     assert.equal(ping.structuredContent.results[0].pong, true);
@@ -141,7 +141,8 @@ test('the unchanged kit bridge runs over MCP: ping, named action, screenshot as 
     assert.match(JSON.parse(boom.content[0].text).error, /nope/);
     const unknown = await call('relay_send', { steps: [{ action: 'eval', code: '1' }], agent: 'tester', waitMs: 8000 });
     assert.equal(unknown.isError, true);
-    assert.equal(JSON.parse(unknown.content[0].text).status, 'invalid');
+    // the typed step schema now refuses it before it reaches the bridge, so nothing is stored or run
+    assert.match(unknown.content[0].text, /invalid|action/i);
     assert.equal((await call('relay_send', { steps: [{ action: 'ping' }] })).isError, true);
 
     // the busy lock: tester still holds the app, so another agent is told to wait; takeover and release work
@@ -171,7 +172,7 @@ test('the widget database accepts only Relay paths and sizes, and relay_send ref
   try {
     const none = await call('relay_send', { steps: [{ action: 'ping' }], agent: 'tester' });
     assert.equal(none.isError, true);
-    assert.match(none.content[0].text, /No Relay widget is connected/);
+    assert.match(none.content[0].text, /No Artifact Relay widget is connected/);
 
     for (const path of ['data/users/other/rc/cmd/x', `${base}/cmd/../x`, `${base}/cmd/a/b`, `${base}/other/x`, `${base}/cmd/`, 'rc/cmd/x']) {
       await refused({ op: 'set', path, data: { status: 'pending' } });

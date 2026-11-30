@@ -28,10 +28,19 @@ test('SDK discovers, calls, rejects unknown tools, and closes its child', { time
     assert.deepEqual(result.content, expectedContent);
     t.diagnostic(`content: ${JSON.stringify(result.content)}`);
 
-    const unknown = await client.callTool({ name: 'not_registered', arguments: {} }, undefined, requestOptions);
-    assert.equal(unknown.isError, true);
-    assert.ok(!unknown.content.some((item) => item.type === 'text' && item.text === 'artifact-relay:ok'));
-    t.diagnostic(`unknown tool: ${JSON.stringify(unknown)}`);
+    let unknownRejected = false;
+    try {
+      const unknown = await client.callTool({ name: 'not_registered', arguments: {} }, undefined, requestOptions);
+      assert.equal(unknown.isError, true);
+      assert.ok(!unknown.content.some((item) => item.type === 'text' && item.text === 'artifact-relay:ok'));
+      unknownRejected = true;
+      t.diagnostic(`unknown tool result: ${JSON.stringify(unknown)}`);
+    } catch (err) {
+      assert.match(String(err?.message ?? err), /not_registered|unknown|not found|invalid/i);
+      unknownRejected = true;
+      t.diagnostic(`unknown tool error: ${err?.message ?? err}`);
+    }
+    assert.equal(unknownRejected, true);
   } finally {
     const pid = transport.pid;
     await client.close();

@@ -20,22 +20,31 @@ The agent writes a command through `relay_send`; the server stores it; the widge
 1. Copy the **whole `kit` folder** somewhere you own (the starter imports `../server`, `../widget` and `../../multi-file/rc`).
 2. In `kit/mcp-app/starter`: `npm install`, `node build-view.mjs`, `npm test`.
 3. Replace the greeter: put your markup in `app.html` inside `<main id="app">` (every control with an `id`), your behaviour in `app-view.js` (call the server with `window.RELAY_MCP.callTool`), named actions in `actions.js`, and your tools in `server.mjs`. Widget-only tools use `visibility:["app"]`; the tool that shows the widget uses `visibility:["model"]`.
-4. Register the server in the host. Claude Desktop: add under `mcpServers` in `claude_desktop_config.json` (Settings, Developer, Edit Config) with Claude Desktop **closed**, using absolute paths:
+4. Register the server in the host. Claude Desktop: add under `mcpServers` in `claude_desktop_config.json` (Settings, Developer, Edit Config) with Claude Desktop **closed**, using escaped absolute paths on Windows:
    ```json
-   { "my-app": { "command": "C:\Program Files\nodejs\node.exe", "args": ["C:\path\to\kit\mcp-app\starter\server.mjs"] } }
+   {
+     "my-app": {
+       "command": "C:\\Program Files\\nodejs\\node.exe",
+       "args": ["C:\\path\\to\\kit\\mcp-app\\starter\\server.mjs"]
+     }
+   }
    ```
    Claude Code: `claude mcp add my-app -- node /path/to/server.mjs`. Then restart the host.
 5. In a new session in the Code tab: call the open tool, then ask Claude to drive it (see `prompts.md`, "MCP App widgets").
 
-## Changing the widget
+## Changing the widget (Desktop caching gotcha)
 
-Edit, `node build-view.mjs`, restart the host. Hosts cache widget HTML by `ui://` URI and only render URIs the server advertised at startup; the starter hashes the bundle into the URI, so a rebuilt widget is a new URI the running host has never heard of. Changes to server tool logic only need the node process killed (the host starts it again on the next call). New or changed tool definitions need a new session.
+Edit your widget files, run `node build-view.mjs`, and **restart the host + open a new conversation**.
+- Hosts cache widget HTML by `ui://` URI and only render URIs the server advertised at startup; the starter hashes the bundle into the URI, so a rebuilt widget has a new URI that a running host will not recognize until restarted.
+- Changes to server tool logic only need the node process killed (the host starts it again on the next call).
+- New or changed tool definitions (`inputSchema` / tool names) require a **new conversation** to clear cached schemas.
 
 ## Limits and facts (observed in Claude Desktop)
 
-- Local stdio only. Claude.ai chat cannot reach it; the Code tab and Claude Code can.
+- Local stdio only. Claude Desktop's **Chat** tab does not load local stdio servers from Desktop config; use the **Code** tab or **Claude Code**.
 - The host shows the agent `structuredContent`, so results live there; the text block may be dropped.
-- The widget must have been polling within the last 5 seconds or `relay_send` refuses. There is no push channel to the widget, so a step may start up to a second late.
+- The widget must have been polling within the last 5 seconds or `relay_send` refuses. Keep the widget open while driving it. There is no push channel to the widget, so a step may start up to a second late.
+- Synthetic `press` events run page key handlers but do **not** trigger browser defaults like submitting a form; use `click` on the submit button instead.
 - The store is in memory: closing the server forgets commands and results. One widget at a time per server.
 - A widget can work while `document.visibilityState` is "hidden".
 - html2canvas works inside the sandboxed widget iframe; screenshots come back as JPEG image blocks.

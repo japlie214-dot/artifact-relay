@@ -1,8 +1,8 @@
 // Artifact Relay for MCP Apps: the server half.
 // The widget runs the unchanged bridge.js. This module gives it the database it expects and gives the agent two tools:
-//   relay_db      (app only)   the widget's database calls: get / set / update / delete / acquire / query
-//   relay_send    (agent)      send a list of steps to the open widget and wait for the result, including screenshots
-//   relay_result  (agent)      wait for or fetch the result of an earlier command
+//   relay_db     (app only)   the widget's database calls: get / set / update / delete / acquire / query
+//   relay_send   (agent)      send a list of steps to the open widget and wait for the result, including screenshots
+//   relay_result (agent)      wait for or fetch the result of an earlier command
 // `z` (zod) and `registerAppTool` are passed in so this file has no imports to resolve from your project.
 //
 //   import { registerRelay } from "./kit/mcp-app/server/relay-mcp.mjs";
@@ -14,15 +14,53 @@ import { createStore, StoreError } from "./relay-store.mjs";
 export const RELAY_BASE = "data/users/local/rc";
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+export function buildStepSchema(z) {
+  const opt = z.boolean().optional();
+  const sel = z.string().min(1);
+  const idx = z.number().int().min(0).optional();
+  const force = z.boolean().optional();
+  return z.discriminatedUnion("action", [
+    z.strictObject({ action: z.literal("ping"), optional: opt }),
+    z.strictObject({ action: z.literal("inspect"), selector: sel.optional(), index: idx, optional: opt }),
+    z.strictObject({ action: z.literal("read"), selector: sel.optional(), index: idx, optional: opt }),
+    z.strictObject({ action: z.literal("fill"), selector: sel, value: z.union([z.string(), z.number()]), index: idx, force, optional: opt }),
+    z.strictObject({ action: z.literal("click"), selector: sel, index: idx, force, optional: opt }),
+    z.strictObject({ action: z.literal("check"), selector: sel, checked: z.boolean().optional(), index: idx, force, optional: opt }),
+    z.strictObject({ action: z.literal("select"), selector: sel, value: z.union([z.string(), z.number()]).optional(), label: z.string().optional(), index: idx, force, optional: opt }),
+    z.strictObject({ action: z.literal("press"), key: z.string().min(1), selector: sel.optional(), index: idx, force, optional: opt }),
+    z.strictObject({ action: z.literal("wait"), ms: z.number().min(0).max(10_000), optional: opt }),
+    z.strictObject({ action: z.literal("wait_for"), selector: sel, textIncludes: z.string().optional(), gone: z.boolean().optional(), timeoutMs: z.number().int().min(100).max(120_000).optional(), optional: opt }),
+    z.strictObject({ action: z.literal("text"), selector: sel, index: idx, optional: opt }),
+    z.strictObject({ action: z.literal("call"), name: z.string().min(1), args: z.record(z.string(), z.unknown()).optional(), optional: opt }),
+    z.strictObject({ action: z.literal("screenshot"), selector: sel.optional(), index: idx, optional: opt }),
+  ]);
+}
+
+export function buildRelaySendSchema(z, maxWaitMs = 30_000) {
+  const wait = z.number().int().min(0).max(maxWaitMs).optional();
+  return z.strictObject({
+    steps: z.array(buildStepSchema(z)).min(1).max(40),
+    agent: z.string().min(1).max(60),
+    release: z.boolean().optional(),
+    takeover: z.boolean().optional(),
+    expires: z.number().int().optional(),
+    session: z.string().max(120).optional(),
+    sessionTitle: z.string().max(120).optional(),
+    subagent: z.strictObject({ id: z.string().max(120).optional(), type: z.string().max(120).optional() }).optional(),
+    stampedBy: z.string().max(60).optional(),
+    waitMs: wait,
+  });
+}
+
 export function registerRelay(server, {
   z, registerAppTool, uri, now = Date.now, store = createStore({ now }), basePath = RELAY_BASE,
   defaultWaitMs = 20_000, maxWaitMs = 30_000, connectedWithinMs = 5_000,
-  trace = () => {},                                // optional: trace(event, detail) for diagnostics. Never given document contents.
+  trace = () => {},                   // optional: trace(event, detail) for diagnostics. Never given document contents.
 }) {
   const esc = basePath.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
   const allowedPath = new RegExp("^" + esc + "/(?:(?:cmd|res|snap)/[A-Za-z0-9_-]{1,64}|meta/(?:hello|lock))$");
   const cmdCollection = basePath + "/cmd";
-  let watchedAt = -Infinity;                       // the last time a widget asked for pending commands
+  let watchedAt = -Infinity;          // the last time a widget asked for pending commands
   const connected = () => now() - watchedAt < connectedWithinMs;
   async function until(test, ms) {
     const end = Date.now() + ms;
@@ -79,10 +117,14 @@ export function registerRelay(server, {
     // Hosts show the agent structuredContent when a tool returns it, and may drop the text block: so the results go in both.
     // Over the limit, step details are dropped (each step keeps ok / error) rather than cutting JSON in half.
     let shown = results;
-    let json = JSON.stringify({ id, status: r.status, error: r.error ?? null, results: shown });
+    let truncated = Boolean(r.truncated);
+    let warning = r.warning ?? null;
+    let json = JSON.stringify({ id, status: r.status, truncated, warning, error: r.error ?? null, results: shown });
     if (json.length > 100_000) {
       shown = results.map((s) => ({ step: s.step, action: s.action, ok: s.ok, error: s.error, snap: s.snap }));
-      json = JSON.stringify({ id, status: r.status, error: r.error ?? null, results: shown, note: "Step details were dropped because the result was too large. Ask for less, for example read with a selector." });
+      truncated = true;
+      warning = "Step details were dropped because the result was too large. Ask for less, for example read with a selector.";
+      json = JSON.stringify({ id, status: r.status, truncated, warning, error: r.error ?? null, results: shown });
     }
     const content = [{ type: "text", text: json }];
     for (const step of results) {
@@ -91,30 +133,31 @@ export function registerRelay(server, {
       const m = typeof url === "string" && /^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/.exec(url);
       if (m) content.push({ type: "image", data: m[1], mimeType: "image/jpeg" });
     }
-    return { content, structuredContent: { id, status: r.status, finished: true, error: r.error ?? null, results: shown }, ...(r.status !== "done" && { isError: true }) };
+    return {
+      content,
+      structuredContent: { id, status: r.status, finished: true, truncated, ...(warning ? { warning } : {}), error: r.error ?? null, results: shown },
+      ...(r.status !== "done" && { isError: true }),
+    };
   }
 
   const wait = z.number().int().min(0).max(maxWaitMs).optional();
   server.registerTool("relay_send", {
-    description: "Send steps to the open Relay widget and wait for the result. Steps are plain objects from a fixed list: "
+    description: "Send steps to the open Artifact Relay widget and wait for the result. Supported actions: "
       + "ping, inspect, read, fill, click, check, select, press, wait, wait_for, text, call, screenshot. For example "
       + '[{"action":"ping"},{"action":"fill","selector":"#x","value":"1"},{"action":"click","selector":"#go"},{"action":"screenshot"}]. '
+      + "Note: synthetic `press` runs page key handlers but does NOT trigger browser defaults such as form submission—use `click` on the submit button instead. "
       + "`agent` is a short label for who you are. Screenshots come back as images. Waits up to waitMs (default 20000); "
-      + "if it has not finished, call relay_result with the returned id. A widget must be open: use the app's open tool first.",
-    inputSchema: z.strictObject({
-      steps: z.array(z.record(z.string(), z.unknown())).min(1).max(40),
-      agent: z.string().min(1).max(60),
-      release: z.boolean().optional(),
-      takeover: z.boolean().optional(),
-      expires: z.number().int().optional(),
-      session: z.string().max(120).optional(),
-      sessionTitle: z.string().max(120).optional(),
-      subagent: z.strictObject({ id: z.string().max(120).optional(), type: z.string().max(120).optional() }).optional(),
-      stampedBy: z.string().max(60).optional(),
-      waitMs: wait,
-    }),
+      + "if it has not finished, call relay_result with the returned id. A widget must be open and polling: call the app's open tool first.",
+    inputSchema: buildRelaySendSchema(z, maxWaitMs),
   }, async ({ waitMs, ...command }) => {
-    if (!(await until(connected, 3_000))) { trace("send", "refused: no widget connected"); return fail("No Relay widget is connected. Open the app's widget first, wait a moment, and try again."); }
+    if (!(await until(connected, 3_000))) {
+      trace("send", "refused: no widget connected");
+      return fail(
+        "No Artifact Relay widget is connected (no heartbeat within the last 5s). "
+        + "Call the app's open tool to render the widget—or ask the user to keep the widget open—wait a moment, and try again.",
+        { code: "widget_not_connected" }
+      );
+    }
     const id = randomUUID().replace(/-/g, "").slice(0, 20);
     store.set(`${basePath}/cmd/${id}`, { ...command, status: "pending", createdAt: now() });
     trace("send", `id=${id} steps=${command.steps.length} agent=${command.agent}`);

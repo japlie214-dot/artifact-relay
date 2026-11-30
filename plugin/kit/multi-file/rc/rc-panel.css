@@ -20,6 +20,7 @@
 #rc .rc-grid > div { padding: 8px 14px; border-bottom: 1px solid var(--k-ln); }
 #rc .rc-k { font: 11px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--k-mu); text-transform: uppercase; letter-spacing: .06em; }
 #rc #rc-lock { font-weight: 600; } #rc #rc-lock[data-s="busy"], #rc #rc-lock[data-s="held"] { color: var(--k-wr); }
+#rc .rc-release { margin-left: 8px; font: inherit; font-size: 12px; padding: 2px 8px; color: inherit; background: transparent; border: 1px solid var(--k-ln); border-radius: 4px; cursor: pointer; } #rc .rc-release[hidden] { display: none; }
 #rc .rc-pause { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; }
 #rc .rc-detail { padding: 8px 14px; border-bottom: 1px solid var(--k-ln); color: var(--k-mu); font: 12px ui-monospace, Menlo, Consolas, monospace; }
 #rc .rc-log { max-height: 160px; font: 12px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }

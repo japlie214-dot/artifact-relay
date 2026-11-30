@@ -1,4 +1,4 @@
-Artifact Relay (bridge v2.2)
+Artifact Relay (bridge v2.3)
 ===========================
 
 Start here: open learn.html in any browser. It is an interactive guide with a playground that runs the
@@ -16,7 +16,7 @@ kit/                        Copy-and-use files. Start with kit/README.md. starte
                             multi-file/ keeps the remote control in its own rc/ folder; publish/ holds the
                             publish settings; prompts.md has sentences to say to Claude.
 template.html               The starter Claude app (a task list plus the remote-control bridge).
-tests/stress-tests.html     The 45 stress and negative tests as a stand-alone page. Open it and press Run.
+tests/stress-tests.html     The 46 stress and negative tests as a stand-alone page. Open it and press Run.
 REMOTE-CONTROL-GUIDE.md     The same material as a plain reference document.
 decode-snap.mjs             (folder root, next to this file) Turns a stored screenshot document into a JPEG (needs Node.js).
 source/                     Sources and the build script.

@@ -50,7 +50,7 @@ const TESTS = [
   { id: "hello", name: "The page announces itself when it opens", why: "A hello document tells Claude the page opened, which bridge version it runs, and who holds the channel.",
     fn: async (t) => {
       const e = await t.env(); const hello = e.db.dump()[TEST_BASE + "/meta/hello"];
-      t.ok(hello && hello.version === "2.2", "hello document written"); t.ok(e.states.some((s) => s[0] === "on"), "state is on");
+      t.ok(hello && hello.version === "2.3", "hello document written"); t.ok(e.states.some((s) => s[0] === "on"), "state is on");
     } },
   { id: "read-drafts", name: "read sees text that was typed but not submitted", why: "PITFALL: innerText ignores what is typed inside fields. read returns every field's value, so drafts are not invisible.",
     fn: async (t) => {
@@ -239,11 +239,11 @@ const TESTS = [
     } },
   { id: "stop", name: "A stopped bridge ignores new commands", why: "Stopping must be clean: no late surprises after the page decides it is done.",
     fn: async (t) => { const e = await t.env(); e.bridge.stop(); const id = await e.send([{ action: "ping" }]); await tsleep(400); t.eq(await e.cmdStatus(id), "pending"); } },
-  { id: "result-too-big", name: "An oversized result is dropped with an explanation", why: "A document is limited to 256 KiB. The command still ends cleanly and tells Claude to ask for less.",
+  { id: "result-too-big", name: "An oversized result keeps its status and drops step details with a warning", why: "A document is limited to 256 KiB. The steps ran, so the command stays done; it is marked truncated and tells Claude to ask for less.",
     fn: async (t) => {
       const e = await t.env({ limits: { maxResultBytes: 3000 } });
       const steps = []; for (let i = 0; i < 6; i++) steps.push({ action: "call", name: "addTask", args: { text: "x".repeat(400) } }); steps.push({ action: "read" });
-      const r = await e.run(steps); t.eq(r.res.status, "error"); t.ok(/too large/.test(r.res.error)); t.ok(!("lists" in r.res.results[6]), "big fields dropped");
+      const r = await e.run(steps); t.eq(r.res.status, "done"); t.eq(r.res.truncated, true); t.ok(/too large/.test(r.res.warning), "warning explains"); t.ok(!("lists" in r.res.results[6]), "big fields dropped");
     } },
   { id: "step-timeout", name: "A step that never finishes times out", why: "One stuck action must not freeze every later command.",
     opts: { actions: { hang: () => new Promise(() => {}) }, limits: { stepTimeoutMs: 300 } },
@@ -287,6 +287,14 @@ const TESTS = [
       const p1 = await e.run([{ action: "ping" }], { agent: "agent-B" });
       t.eq(p1.res.status, "done"); t.eq(p1.res.results[0].lock.agent, "agent-A"); t.eq(p1.res.results[0].lock.state, "idle");
       const again = await e.run([{ action: "read" }], { agent: "agent-A" }); t.eq(again.res.status, "done", "ping did not steal the app");
+    } },
+  { id: "busy-manual-release", name: "releaseLock frees the app at once", why: "The panel offers a Release lock button: a person can free a stuck app without waiting for the idle time.",
+    fn: async (t) => {
+      const e = await t.env();
+      await e.run([{ action: "read" }], { agent: "agent-A" });
+      const held = await e.run([{ action: "read" }], { agent: "agent-B" }); t.eq(held.res.status, "busy", "A holds it");
+      t.eq(await e.bridge.releaseLock("test"), true);
+      const free = await e.run([{ action: "read" }], { agent: "agent-B" }); t.eq(free.res.status, "done", "free after manual release");
     } },
   { id: "busy-idle-release", name: "The app frees itself after inactivity", why: "A crashed or forgetful agent must not block the app forever. The lock expires after lockIdleMs without activity, and then anyone may use the app.",
     fn: async (t) => {

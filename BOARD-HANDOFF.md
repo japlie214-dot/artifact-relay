@@ -123,3 +123,11 @@ Finding: the host shows the agent `structuredContent` and may drop the text bloc
 Packaged: `kit/mcp-app/` (README, server, widget, `starter/` with test), plugin skill `relay-mcp-app`, hook support for `mcp__*__relay_send` (stamp.mjs, `rc-plugin/0.2`), prompts, checklist, pitfalls, plugin 0.2.0. Plugin and marketplace ids unchanged; bridge and the 45 stress tests untouched. The starter was verified from a clean copy of `plugin/kit` (npm install, build, test).
 
 Remaining limits/untested: two widgets at once in a real host, idle expiry, widget restart on change (hosts cache by URI; restart needed), claude.ai chat cannot reach a local server, nothing pushed to GitHub.
+
+## Update: V1.0 upgrade package, adapted
+
+Source: `artifact-relay-v1.0-upgrade/` (a patch written against the generated files). It was ported into `source/src/**` and rebuilt, not applied, because the patch did not apply cleanly and would have regressed one thing: its bridge copy set `stepTimeoutMs` to 15000 instead of the current 150000. Two of its "bug fixes" (`visState()`, `textTruncated`) were already fixed in source.
+
+Adopted: rename to `artifact-relay` 1.0.0 (plugin and marketplace; old ids retired), `stampedBy: artifact-relay/1.0`, hook timeout 10 s, bridge v2.3 (oversized results stay `done` with `truncated` + `warning` instead of flipping to `error`; `releaseLock` and a panel Release lock button), typed `relay_send` step schema (unknown actions now rejected before reaching the bridge), clearer no-widget error, press note, escaped Windows paths in the MCP README, stamp/relay contract test, root `README.md` (compatibility table trimmed to what was actually verified; Cowork not claimed).
+Dropped: `scripts/sync-kit.mjs` (`source/build.mjs` already generates `plugin/kit`).
+Tests: 46/46 stress tests (45 + new manual-release test; two assertions updated for the truncation change), 5/5 MCP tests, contract test, starter from a clean copy. Not re-verified live in Claude Desktop since the typed schema: restart Desktop and drive the calculator once before relying on it.

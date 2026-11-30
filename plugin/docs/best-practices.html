@@ -135,7 +135,7 @@
   </section>
 </main>
 
-<script>/* ===================== REMOTE CONTROL BRIDGE v2 (keep) =====================
+<script>/* ===================== ARTIFACT RELAY BRIDGE v2.3 (keep) ==================
    A per-user, private command channel stored in the app's shared db.
    Paths (relative to `base`, for example "data/users/<your id>/rc"):
      <base>/cmd/<id>      Claude writes  {status:"pending", steps:[...], expires?:epochMs}
@@ -151,7 +151,7 @@
      hard error  -> the command stops, status "error"      (missing element, disabled, timeout...)
      soft failure -> the step reports ok:false and continues (screenshot unavailable)
      warning     -> ok:true plus a "warning" field         (selector matched several elements)      */
-const BRIDGE_VERSION = "2.2";
+const BRIDGE_VERSION = "2.3";
 const BRIDGE_ACTIONS = ["ping", "inspect", "read", "fill", "click", "check", "select", "press", "wait", "wait_for", "text", "call", "screenshot"];
 
 function createBridge(opts) {
@@ -429,7 +429,7 @@ function createBridge(opts) {
       if (BRIDGE_ACTIONS.indexOf(s.action) < 0) return "Step " + (i + 1) + ': unknown action "' + s.action + '". Known actions: ' + BRIDGE_ACTIONS.join(", ");
     }
     if (data.expires !== undefined && !Number.isFinite(Number(data.expires))) return '"expires" must be a number (epoch milliseconds)';
-    if (L.requireAgent && !(typeof data.agent === "string" && data.agent.trim()) && !(typeof data.session === "string" && data.session.trim())) return 'This app needs to know who you are. Put your session name in the "agent" field (the title of your Claude session), for example "agent":"Sales report helper". With the remote-control plugin installed, the session id is added for you.';
+    if (L.requireAgent && !(typeof data.agent === "string" && data.agent.trim()) && !(typeof data.session === "string" && data.session.trim())) return 'This app needs to know who you are. Put your session name in the "agent" field (the title of your Claude session), for example "agent":"Sales report helper". With the Artifact Relay plugin installed, the session id is added for you.';
     for (const k of ["session", "sessionTitle"]) if (data[k] !== undefined && (typeof data[k] !== "string" || data[k].length > 120)) return '"' + k + '" must be a short text';
     if (data.subagent !== undefined && (!data.subagent || typeof data.subagent !== "object" || Array.isArray(data.subagent))) return '"subagent" must be an object like {"id":"...","type":"..."}';
     if (data.agent !== undefined && (typeof data.agent !== "string" || data.agent.length > L.maxAgentChars)) return '"agent" must be a short text (at most ' + L.maxAgentChars + " characters)";
@@ -441,9 +441,9 @@ function createBridge(opts) {
     const res = Object.assign({ status, error: error || null, results: results || [], t: o.now(), holder: o.holder }, extra || {});
     const size = JSON.stringify(res).length;
     if (size > L.maxResultBytes) {
-      res.results = res.results.map((r) => ({ step: r.step, action: r.action, ok: r.ok, error: r.error }));
-      res.error = (res.error ? res.error + " | " : "") + "The full results were too large (" + size + " bytes) and were dropped. Ask for less, for example read with a selector.";
-      if (res.status === "done") res.status = "error";
+      res.results = res.results.map((r) => ({ step: r.step, action: r.action, ok: r.ok, error: r.error, ...(r.snap ? { snap: r.snap } : {}) }));
+      res.truncated = true;
+      res.warning = "The full results were too large (" + size + " bytes) and step payloads were omitted. Steps still ran; ask for less next time (for example, read with a selector).";
     }
     try { await db.doc(P.res + "/" + id).set(res); }
     catch (e) { try { await db.doc(P.res + "/" + id).set({ status: "error", error: "Could not save the result: " + msg(e), results: [], t: o.now() }); } catch (_) {} }
@@ -554,10 +554,16 @@ function createBridge(opts) {
     recover(); setTimeout(recover, L.leaseMs + 2000);
     return true;
   }
+  async function releaseLock(reason) {
+    try { await db.doc(P.lock).delete(); } catch (e) { o.onLog("could not release lock: " + msg(e)); return false; }
+    o.onLock(null);
+    o.onLog(reason || "lock released manually");
+    return true;
+  }
   function pause(b) { S.paused = !!b; o.onState(S.paused ? "paused" : "on", S.paused ? "commands wait until you resume" : "waiting for commands"); }
   function stop() { S.stopped = true; if (S.unsub) { try { S.unsub(); } catch (_) {} } }
 
-  return { start, stop, pause, validate, runStep: (s) => runStep(s, { cmdId: "manual", n: 1 }), paths: P, readLock, lockInfo: async () => lockInfo(await readLock()), holder: o.holder, version: BRIDGE_VERSION, limits: L };
+  return { start, stop, pause, releaseLock, validate, runStep: (s) => runStep(s, { cmdId: "manual", n: 1 }), paths: P, readLock, lockInfo: async () => lockInfo(await readLock()), holder: o.holder, version: BRIDGE_VERSION, limits: L };
 }
 
 /* Optional helper: turn the page (or one element) into a small JPEG data URL with html2canvas. */
@@ -574,7 +580,7 @@ function makeHtml2canvasSnapshot(defaultTarget, o2) {
     return null;
   };
 }
-/* ===================== END REMOTE CONTROL BRIDGE ===================== */
+/* ===================== END ARTIFACT RELAY BRIDGE ================== */
 </script>
 <script>/* A tiny in-memory stand-in for the Claude app database, used by the playground and the stress tests.
    It follows the same rules the real db enforces where they matter for the bridge:
@@ -809,7 +815,7 @@ const TESTS = [
   { id: "hello", name: "The page announces itself when it opens", why: "A hello document tells Claude the page opened, which bridge version it runs, and who holds the channel.",
     fn: async (t) => {
       const e = await t.env(); const hello = e.db.dump()[TEST_BASE + "/meta/hello"];
-      t.ok(hello && hello.version === "2.2", "hello document written"); t.ok(e.states.some((s) => s[0] === "on"), "state is on");
+      t.ok(hello && hello.version === "2.3", "hello document written"); t.ok(e.states.some((s) => s[0] === "on"), "state is on");
     } },
   { id: "read-drafts", name: "read sees text that was typed but not submitted", why: "PITFALL: innerText ignores what is typed inside fields. read returns every field's value, so drafts are not invisible.",
     fn: async (t) => {
@@ -998,11 +1004,11 @@ const TESTS = [
     } },
   { id: "stop", name: "A stopped bridge ignores new commands", why: "Stopping must be clean: no late surprises after the page decides it is done.",
     fn: async (t) => { const e = await t.env(); e.bridge.stop(); const id = await e.send([{ action: "ping" }]); await tsleep(400); t.eq(await e.cmdStatus(id), "pending"); } },
-  { id: "result-too-big", name: "An oversized result is dropped with an explanation", why: "A document is limited to 256 KiB. The command still ends cleanly and tells Claude to ask for less.",
+  { id: "result-too-big", name: "An oversized result keeps its status and drops step details with a warning", why: "A document is limited to 256 KiB. The steps ran, so the command stays done; it is marked truncated and tells Claude to ask for less.",
     fn: async (t) => {
       const e = await t.env({ limits: { maxResultBytes: 3000 } });
       const steps = []; for (let i = 0; i < 6; i++) steps.push({ action: "call", name: "addTask", args: { text: "x".repeat(400) } }); steps.push({ action: "read" });
-      const r = await e.run(steps); t.eq(r.res.status, "error"); t.ok(/too large/.test(r.res.error)); t.ok(!("lists" in r.res.results[6]), "big fields dropped");
+      const r = await e.run(steps); t.eq(r.res.status, "done"); t.eq(r.res.truncated, true); t.ok(/too large/.test(r.res.warning), "warning explains"); t.ok(!("lists" in r.res.results[6]), "big fields dropped");
     } },
   { id: "step-timeout", name: "A step that never finishes times out", why: "One stuck action must not freeze every later command.",
     opts: { actions: { hang: () => new Promise(() => {}) }, limits: { stepTimeoutMs: 300 } },
@@ -1046,6 +1052,14 @@ const TESTS = [
       const p1 = await e.run([{ action: "ping" }], { agent: "agent-B" });
       t.eq(p1.res.status, "done"); t.eq(p1.res.results[0].lock.agent, "agent-A"); t.eq(p1.res.results[0].lock.state, "idle");
       const again = await e.run([{ action: "read" }], { agent: "agent-A" }); t.eq(again.res.status, "done", "ping did not steal the app");
+    } },
+  { id: "busy-manual-release", name: "releaseLock frees the app at once", why: "The panel offers a Release lock button: a person can free a stuck app without waiting for the idle time.",
+    fn: async (t) => {
+      const e = await t.env();
+      await e.run([{ action: "read" }], { agent: "agent-A" });
+      const held = await e.run([{ action: "read" }], { agent: "agent-B" }); t.eq(held.res.status, "busy", "A holds it");
+      t.eq(await e.bridge.releaseLock("test"), true);
+      const free = await e.run([{ action: "read" }], { agent: "agent-B" }); t.eq(free.res.status, "done", "free after manual release");
     } },
   { id: "busy-idle-release", name: "The app frees itself after inactivity", why: "A crashed or forgetful agent must not block the app forever. The lock expires after lockIdleMs without activity, and then anyone may use the app.",
     fn: async (t) => {

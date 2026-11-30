@@ -1,11 +1,11 @@
 {
-  "name": "remote-control-kit",
-  "owner": { "name": "Remote Control kit" },
+  "name": "artifact-relay",
+  "owner": { "name": "Artifact Relay" },
   "plugins": [
     {
-      "name": "claude-app-remote-control",
+      "name": "artifact-relay",
       "source": "./plugin",
-      "description": "Artifact Relay: operate Claude apps (published artifacts and MCP App widgets) from a Claude session: session identity stamped by a hook, a busy lock, skills for operating and building, and a starter kit."
+      "description": "Artifact Relay: operate published Claude Artifacts and local MCP App widgets from Claude Code and Claude Desktop with hook-stamped session identity, a busy lock, skills, and a starter kit."
     }
   ]
 }

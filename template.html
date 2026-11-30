@@ -67,6 +67,7 @@
 #rc .rc-grid > div { padding: 8px 14px; border-bottom: 1px solid var(--k-ln); }
 #rc .rc-k { font: 11px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--k-mu); text-transform: uppercase; letter-spacing: .06em; }
 #rc #rc-lock { font-weight: 600; } #rc #rc-lock[data-s="busy"], #rc #rc-lock[data-s="held"] { color: var(--k-wr); }
+#rc .rc-release { margin-left: 8px; font: inherit; font-size: 12px; padding: 2px 8px; color: inherit; background: transparent; border: 1px solid var(--k-ln); border-radius: 4px; cursor: pointer; } #rc .rc-release[hidden] { display: none; }
 #rc .rc-pause { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; }
 #rc .rc-detail { padding: 8px 14px; border-bottom: 1px solid var(--k-ln); color: var(--k-mu); font: 12px ui-monospace, Menlo, Consolas, monospace; }
 #rc .rc-log { max-height: 160px; font: 12px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
@@ -110,14 +111,14 @@
   <section id="rc" aria-live="polite" data-s="off" data-collapsed="false">
     <header class="rc-head">
       <span class="rc-dot" aria-hidden="true"></span>
-      <h2>Claude remote control</h2>
+      <h2>Artifact Relay</h2>
       <span id="rc-state" class="rc-pill" data-s="off">starting...</span>
       <span id="rc-mini" class="rc-mini"></span>
       <button id="rc-toggle" class="rc-toggle" type="button" aria-expanded="true" aria-label="Collapse or expand the panel">&#9662;</button>
     </header>
     <div class="rc-body">
       <div class="rc-grid">
-        <div class="rc-k">Session</div><div><span id="rc-lock" data-s="free">free</span></div>
+        <div class="rc-k">Session</div><div><span id="rc-lock" data-s="free">free</span> <button id="rc-release" class="rc-release" type="button" hidden>Release lock</button></div>
         <div class="rc-k">Control</div><div><label class="rc-pause" for="rc-pause"><input id="rc-pause" type="checkbox"> <span>Pause (hold new commands)</span></label></div>
       </div>
       <div id="rc-detail" class="rc-detail"></div>
@@ -182,7 +183,7 @@ const demo = mountDemoApp(document.getElementById("app"));
 window.REMOTE_ACTIONS = demo.actions;
 /* ================================================================================ */
 
-/* ===================== REMOTE CONTROL BRIDGE v2 (keep) =====================
+/* ===================== ARTIFACT RELAY BRIDGE v2.3 (keep) ==================
    A per-user, private command channel stored in the app's shared db.
    Paths (relative to `base`, for example "data/users/<your id>/rc"):
      <base>/cmd/<id>      Claude writes  {status:"pending", steps:[...], expires?:epochMs}
@@ -198,7 +199,7 @@ window.REMOTE_ACTIONS = demo.actions;
      hard error  -> the command stops, status "error"      (missing element, disabled, timeout...)
      soft failure -> the step reports ok:false and continues (screenshot unavailable)
      warning     -> ok:true plus a "warning" field         (selector matched several elements)      */
-const BRIDGE_VERSION = "2.2";
+const BRIDGE_VERSION = "2.3";
 const BRIDGE_ACTIONS = ["ping", "inspect", "read", "fill", "click", "check", "select", "press", "wait", "wait_for", "text", "call", "screenshot"];
 
 function createBridge(opts) {
@@ -476,7 +477,7 @@ function createBridge(opts) {
       if (BRIDGE_ACTIONS.indexOf(s.action) < 0) return "Step " + (i + 1) + ': unknown action "' + s.action + '". Known actions: ' + BRIDGE_ACTIONS.join(", ");
     }
     if (data.expires !== undefined && !Number.isFinite(Number(data.expires))) return '"expires" must be a number (epoch milliseconds)';
-    if (L.requireAgent && !(typeof data.agent === "string" && data.agent.trim()) && !(typeof data.session === "string" && data.session.trim())) return 'This app needs to know who you are. Put your session name in the "agent" field (the title of your Claude session), for example "agent":"Sales report helper". With the remote-control plugin installed, the session id is added for you.';
+    if (L.requireAgent && !(typeof data.agent === "string" && data.agent.trim()) && !(typeof data.session === "string" && data.session.trim())) return 'This app needs to know who you are. Put your session name in the "agent" field (the title of your Claude session), for example "agent":"Sales report helper". With the Artifact Relay plugin installed, the session id is added for you.';
     for (const k of ["session", "sessionTitle"]) if (data[k] !== undefined && (typeof data[k] !== "string" || data[k].length > 120)) return '"' + k + '" must be a short text';
     if (data.subagent !== undefined && (!data.subagent || typeof data.subagent !== "object" || Array.isArray(data.subagent))) return '"subagent" must be an object like {"id":"...","type":"..."}';
     if (data.agent !== undefined && (typeof data.agent !== "string" || data.agent.length > L.maxAgentChars)) return '"agent" must be a short text (at most ' + L.maxAgentChars + " characters)";
@@ -488,9 +489,9 @@ function createBridge(opts) {
     const res = Object.assign({ status, error: error || null, results: results || [], t: o.now(), holder: o.holder }, extra || {});
     const size = JSON.stringify(res).length;
     if (size > L.maxResultBytes) {
-      res.results = res.results.map((r) => ({ step: r.step, action: r.action, ok: r.ok, error: r.error }));
-      res.error = (res.error ? res.error + " | " : "") + "The full results were too large (" + size + " bytes) and were dropped. Ask for less, for example read with a selector.";
-      if (res.status === "done") res.status = "error";
+      res.results = res.results.map((r) => ({ step: r.step, action: r.action, ok: r.ok, error: r.error, ...(r.snap ? { snap: r.snap } : {}) }));
+      res.truncated = true;
+      res.warning = "The full results were too large (" + size + " bytes) and step payloads were omitted. Steps still ran; ask for less next time (for example, read with a selector).";
     }
     try { await db.doc(P.res + "/" + id).set(res); }
     catch (e) { try { await db.doc(P.res + "/" + id).set({ status: "error", error: "Could not save the result: " + msg(e), results: [], t: o.now() }); } catch (_) {} }
@@ -601,10 +602,16 @@ function createBridge(opts) {
     recover(); setTimeout(recover, L.leaseMs + 2000);
     return true;
   }
+  async function releaseLock(reason) {
+    try { await db.doc(P.lock).delete(); } catch (e) { o.onLog("could not release lock: " + msg(e)); return false; }
+    o.onLock(null);
+    o.onLog(reason || "lock released manually");
+    return true;
+  }
   function pause(b) { S.paused = !!b; o.onState(S.paused ? "paused" : "on", S.paused ? "commands wait until you resume" : "waiting for commands"); }
   function stop() { S.stopped = true; if (S.unsub) { try { S.unsub(); } catch (_) {} } }
 
-  return { start, stop, pause, validate, runStep: (s) => runStep(s, { cmdId: "manual", n: 1 }), paths: P, readLock, lockInfo: async () => lockInfo(await readLock()), holder: o.holder, version: BRIDGE_VERSION, limits: L };
+  return { start, stop, pause, releaseLock, validate, runStep: (s) => runStep(s, { cmdId: "manual", n: 1 }), paths: P, readLock, lockInfo: async () => lockInfo(await readLock()), holder: o.holder, version: BRIDGE_VERSION, limits: L };
 }
 
 /* Optional helper: turn the page (or one element) into a small JPEG data URL with html2canvas. */
@@ -621,21 +628,21 @@ function makeHtml2canvasSnapshot(defaultTarget, o2) {
     return null;
   };
 }
-/* ===================== END REMOTE CONTROL BRIDGE ===================== */
+/* ===================== END ARTIFACT RELAY BRIDGE ================== */
 
 
-/* ===================== REMOTE CONTROL WIRING (keep) =====================
+/* =================== ARTIFACT RELAY WIRING (keep) ===================
    Connects the bridge to this page and to the #rc panel.
    Needs, loaded before it: the bridge (createBridge, makeHtml2canvasSnapshot), the #rc panel markup,
    and optionally window.REMOTE_ACTIONS (named actions Claude can call) and the html2canvas script.
    Optional settings, set BEFORE this script runs:
-     window.RC_OPTIONS = { root: someElement, collapsed: true, limits: { maxSteps: 20 } }                                  */
+     window.RC_OPTIONS = { root: someElement, collapsed: true, limits: { maxSteps: 20 } }                     */
 const RC = { bridge: null, paused: false, lines: [], lock: null };
 const rcEl = (id) => document.getElementById(id);
-const rcEsc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const rcEsc = (v) => String(v).replace(/[&<>'"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 function rcState(s, detail) { const el = rcEl("rc-state"); el.dataset.s = s; el.textContent = s; rcEl("rc").dataset.s = s; rcEl("rc-detail").textContent = detail || ""; }
-function rcKind(t) { return /error|invalid|failed|interrupted|could not/i.test(t) ? "bad" : /busy|took the app|expired/i.test(t) ? "warn" : /released|done/i.test(t) ? "ok" : /started/i.test(t) ? "run" : "info"; }
-function rcLog(line) {                       // newest first, the list scrolls inside its own box
+function rcKind(t) { return /error|invalid|failed|interrupted|could not/i.test(t) ? "bad" : /busy|took the app|expired|truncated/i.test(t) ? "warn" : /released|done/i.test(t) ? "ok" : /started/i.test(t) ? "run" : "info"; }
+function rcLog(line) {                   // newest first, the list scrolls inside its own box
   RC.lines.unshift({ t: new Date().toLocaleTimeString(), text: line, k: rcKind(line) });
   RC.lines.length = Math.min(RC.lines.length, 60);
   rcEl("rc-log").innerHTML = RC.lines.map((l) => '<li data-k="' + l.k + '"><time>' + rcEsc(l.t) + "</time><span>" + rcEsc(l.text) + "</span></li>").join("");
@@ -645,14 +652,18 @@ rcEl("rc-toggle").addEventListener("click", () => { const c = rcEl("rc").dataset
 function rcLock(l) { RC.lock = l; rcShowLock(); }
 function rcShowLock() {
   const el = rcEl("rc-lock"), l = RC.lock, now = Date.now();
-  const mini = rcEl("rc-mini");
-  if (!l || !(Number(l.expiresAt) > now)) { el.dataset.s = "free"; el.textContent = "free"; if (mini) mini.textContent = "free"; return; }
+  const mini = rcEl("rc-mini"), rel = rcEl("rc-release");
+  if (!l || !(Number(l.expiresAt) > now)) { el.dataset.s = "free"; el.textContent = "free"; if (mini) mini.textContent = "free"; if (rel) rel.hidden = true; return; }
   el.dataset.s = l.state === "running" ? "busy" : "held";
   el.textContent = (l.state === "running" ? "busy: " : "held by ") + l.agent + (l.state === "running" ? "" : " (idle " + Math.round((now - l.lastActive) / 1000) + "s, frees in " + Math.round((l.expiresAt - now) / 1000) + "s)");
   if (mini) mini.textContent = l.state === "running" ? l.agent + " · working" : l.agent + " · idle " + Math.round((now - l.lastActive) / 1000) + "s";
+  if (rel) rel.hidden = false;
 }
 setInterval(rcShowLock, 1000);
 rcEl("rc-pause").addEventListener("change", (e) => { RC.paused = e.target.checked; if (RC.bridge) RC.bridge.pause(RC.paused); else rcState(RC.paused ? "paused" : "off"); });
+if (rcEl("rc-release")) {
+  rcEl("rc-release").addEventListener("click", () => { if (RC.bridge && RC.bridge.releaseLock) RC.bridge.releaseLock("released from panel"); });
+}
 
 (async () => {
   let db = null, user = null;
@@ -670,7 +681,7 @@ rcEl("rc-pause").addEventListener("change", (e) => { RC.paused = e.target.checke
   if (RC.paused) RC.bridge.pause(true);
   await RC.bridge.start();
 })();
-/* ===================== END REMOTE CONTROL WIRING ===================== */
+/* ==================== END ARTIFACT RELAY WIRING ==================== */
 
 </script>
 </body>

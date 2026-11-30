@@ -217,7 +217,7 @@ Not yet tested: two different people at once; a framework-controlled input; a ve
 - `template.html`: starter app with the bridge
 - `best-practices.html`: one page of dos, don'ts, a checklist and 23 pitfalls (some can run their own tests)
 - `kit/`: copy-and-use files: `starter.html` (one file), `multi-file/` (app plus `rc/` folder), `actions.example.js`, `publish/capabilities*.json`, `prompts.md`, `CHECKLIST.md`, `README.md`
-- `tests/stress-tests.html`: the 45 tests as a stand-alone page
+- `tests/stress-tests.html`: the 46 tests as a stand-alone page
 - `decode-snap.mjs`: turns an exported screenshot document into a JPEG
 - `source/`: the sources and `build.mjs`. Edit `source/src/bridge.js` once and rebuild: every page uses the same bridge.
 

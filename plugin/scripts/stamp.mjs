@@ -1,4 +1,4 @@
-// Remote-control hook. One script for three events (read from stdin, as Claude Code sends it):
+// Artifact Relay hook. One script for three events (read from stdin, as Claude Code sends it):
 //   SessionStart / UserPromptSubmit : remember the session title (only these events carry it) in a small state file.
 //   PreToolUse on ArtifactData      : add the real session id (and the subagent id) to every remote-control command
 //                                     the model writes, replacing anything the model put in those fields.
@@ -29,11 +29,11 @@ const isMcpRelay = /^mcp__.+__relay_send$/.test(input.tool_name || "");   // an 
 if (event !== "PreToolUse" || !input.tool_name || !(isMcpRelay || /ArtifactData$/.test(input.tool_name))) process.exit(0);
 
 const ti = input.tool_input || {};
-if (isMcpRelay) {                              // relay_send takes the command as its own arguments: stamp them directly
+if (isMcpRelay) {                        // relay_send takes the command as its own arguments: stamp them directly
   if (!Array.isArray(ti.steps) || !input.session_id) process.exit(0);
   let t = "";
   try { const f = join(stateDir, "title-" + safe(input.session_id) + ".txt"); if (existsSync(f)) t = readFileSync(f, "utf8").trim(); } catch {}
-  const r = { ...ti, session: String(input.session_id), stampedBy: "rc-plugin/0.2" };
+  const r = { ...ti, session: String(input.session_id), stampedBy: "artifact-relay/1.0" };
   if (input.agent_id) r.subagent = { id: String(input.agent_id), type: String(input.agent_type || "") }; else delete r.subagent;
   if (t) r.sessionTitle = t.slice(0, 80); else delete r.sessionTitle;
   const o = { hookEventName: "PreToolUse", updatedInput: r, additionalContext: "relay_send stamped with session " + String(input.session_id).slice(0, 8) + (input.agent_id ? " (subagent " + String(input.agent_id).slice(0, 8) + ")" : "") + "." };
@@ -53,18 +53,18 @@ function stamp(body) {
   b.session = String(input.session_id || "");
   if (input.agent_id) b.subagent = { id: String(input.agent_id), type: String(input.agent_type || "") }; else delete b.subagent;
   if (title) b.sessionTitle = title; else delete b.sessionTitle;
-  b.stampedBy = "rc-plugin/0.1";
+  b.stampedBy = "artifact-relay/1.0";
   if (!b.session) return null;
   return b;
 }
-function stampFile(path) {                     // the model gave a file instead of inline data: stamp a copy and point at it
+function stampFile(path) {                 // the model gave a file instead of inline data: stamp a copy and point at it
   try {
     const body = JSON.parse(readFileSync(path, "utf8")); const s = stamp(body); if (!s) return null;
     mkdirSync(join(stateDir, "stamped"), { recursive: true });
     const np = join(stateDir, "stamped", randomUUID() + ".json"); writeFileSync(np, JSON.stringify(s)); return np;
   } catch { return null; }
 }
-function stampEntry(e) {                       // one {collection, data|file_path} entry; returns a changed copy or null
+function stampEntry(e) {                   // one {collection, data|file_path} entry; returns a changed copy or null
   if (!e || !isCmdPath(e.collection) || e.op === "delete") return null;
   if (e.data !== undefined) { const s = stamp(e.data); return s ? { ...e, data: s } : null; }
   if (e.file_path) { const np = stampFile(e.file_path); return np ? { ...e, file_path: np } : null; }
@@ -82,6 +82,6 @@ if (ti.action === "set" || ti.action === "update") {
 }
 if (!updated) process.exit(0);
 
-const o = { hookEventName: "PreToolUse", updatedInput: updated, additionalContext: "Remote-control command stamped with session " + String(input.session_id).slice(0, 8) + (input.agent_id ? " (subagent " + String(input.agent_id).slice(0, 8) + ")" : "") + (title ? ", title \"" + title + "\"" : "") + "." };
+const o = { hookEventName: "PreToolUse", updatedInput: updated, additionalContext: "Artifact Relay command stamped with session " + String(input.session_id).slice(0, 8) + (input.agent_id ? " (subagent " + String(input.agent_id).slice(0, 8) + ")" : "") + (title ? ", title \"" + title + "\"" : "") + "." };
 const d = process.env.RC_STAMP_DECISION; if (d === "allow" || d === "ask") o.permissionDecision = d;
 out({ hookSpecificOutput: o });
