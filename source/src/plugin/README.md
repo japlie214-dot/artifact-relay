@@ -1,4 +1,4 @@
-# Artifact Relay plugin (v1.0.0)
+# Artifact Relay plugin (v1.0.1)
 
 What it gives a Claude Code or Claude Desktop session:
 

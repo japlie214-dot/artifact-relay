@@ -1,4 +1,4 @@
-# Artifact Relay (v1.0.0)
+# Artifact Relay (v1.0.1)
 
 Let Claude operate, read and screenshot an app while you watch: **published Claude Artifacts** (through `ArtifactData`) and **local MCP App widgets** (through the kit's `relay_send` tool). One bridge, a private command channel, a busy lock between sessions, and a hook that stamps each command with the real session identity.
 

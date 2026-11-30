@@ -9,6 +9,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from 
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateRawSync, crc32 } from "node:zlib";
+import { execSync } from "node:child_process";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = resolve(process.argv[2] || join(here, ".."));
@@ -113,4 +114,15 @@ if (existsSync(pluginSrc)) {
   const cd = Buffer.concat(central), end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(names.length, 8); end.writeUInt16LE(names.length, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
   mkdirSync(join(out, "dist"), { recursive: true }); writeFileSync(join(out, "dist", "relay.plugin"), Buffer.concat([...parts, cd, end])); written.push("dist/relay.plugin");
 }
+
+// 6. version guard: the version in plugin.json is how people learn there is a newer plugin, so any change to plugin/ needs a new one
+try {
+  const git = (c) => execSync(c, { cwd: out, stdio: ["ignore", "pipe", "ignore"] }).toString();
+  const committed = JSON.parse(git("git show HEAD:plugin/.claude-plugin/plugin.json")).version;
+  const current = JSON.parse(readFileSync(join(out, "plugin", ".claude-plugin", "plugin.json"), "utf8")).version;
+  const changed = git("git status --porcelain -- plugin").split("
+").some((l) => l.trim() && !/plugin.json$/.test(l));
+  if (changed && committed === current) console.warn("
+WARNING: plugin/ changed since the last commit but the version is still " + current + ". Bump \"version\" in source/src/plugin/.claude-plugin/plugin.json (and the README titles), then rebuild.");
+} catch { /* not a git checkout: skip */ }
 console.log("Built " + written.length + " files in " + out + ":\n  " + written.join("\n  "));
