@@ -120,9 +120,7 @@ try {
   const git = (c) => execSync(c, { cwd: out, stdio: ["ignore", "pipe", "ignore"] }).toString();
   const committed = JSON.parse(git("git show HEAD:plugin/.claude-plugin/plugin.json")).version;
   const current = JSON.parse(readFileSync(join(out, "plugin", ".claude-plugin", "plugin.json"), "utf8")).version;
-  const changed = git("git status --porcelain -- plugin").split("
-").some((l) => l.trim() && !/plugin.json$/.test(l));
-  if (changed && committed === current) console.warn("
-WARNING: plugin/ changed since the last commit but the version is still " + current + ". Bump \"version\" in source/src/plugin/.claude-plugin/plugin.json (and the README titles), then rebuild.");
+  const changed = git("git status --porcelain -- plugin").trim().length > 0;
+  if (changed && committed === current) console.warn("\nWARNING: plugin/ changed since the last commit but the version is still " + current + ". Bump \"version\" in source/src/plugin/.claude-plugin/plugin.json (and the README titles), then rebuild.");
 } catch { /* not a git checkout: skip */ }
 console.log("Built " + written.length + " files in " + out + ":\n  " + written.join("\n  "));
