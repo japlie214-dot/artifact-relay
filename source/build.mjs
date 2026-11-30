@@ -8,6 +8,7 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { deflateRawSync, crc32 } from "node:zlib";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = resolve(process.argv[2] || join(here, ".."));
@@ -95,5 +96,21 @@ if (existsSync(pluginSrc)) {
   for (const rel of Object.keys(kit)) write("plugin/kit/" + rel, kit[rel]);
   for (const f of ["best-practices.html", "learn.html"]) write("plugin/docs/" + f, readFileSync(join(out, f), "utf8"));
   write("plugin/kit/decode-snap.mjs", readFileSync(join(here, "src", "decode-snap.mjs"), "utf8"));
+}
+
+// 5. dist/relay.plugin: the plugin folder as a zip (forward-slash paths, fixed timestamps, so the build is reproducible)
+{
+  const names = written.filter((r) => r.startsWith("plugin/")).sort();
+  const parts = [], central = []; let offset = 0;
+  for (const rel of names) {
+    const name = Buffer.from(rel.slice("plugin/".length)), data = readFileSync(join(out, rel)), packed = deflateRawSync(data, { level: 9 }), crc = crc32(data);
+    const head = Buffer.alloc(30); head.writeUInt32LE(0x04034b50, 0); head.writeUInt16LE(20, 4); head.writeUInt16LE(0x0800, 6); head.writeUInt16LE(8, 8);
+    head.writeUInt16LE(0, 10); head.writeUInt16LE(0x21, 12); head.writeUInt32LE(crc, 14); head.writeUInt32LE(packed.length, 18); head.writeUInt32LE(data.length, 22); head.writeUInt16LE(name.length, 26);
+    const cen = Buffer.alloc(46); cen.writeUInt32LE(0x02014b50, 0); cen.writeUInt16LE(20, 4); cen.writeUInt16LE(20, 6); cen.writeUInt16LE(0x0800, 8); cen.writeUInt16LE(8, 10);
+    cen.writeUInt16LE(0, 12); cen.writeUInt16LE(0x21, 14); cen.writeUInt32LE(crc, 16); cen.writeUInt32LE(packed.length, 20); cen.writeUInt32LE(data.length, 24); cen.writeUInt16LE(name.length, 28); cen.writeUInt32LE(offset, 42);
+    parts.push(head, name, packed); central.push(cen, name); offset += 30 + name.length + packed.length;
+  }
+  const cd = Buffer.concat(central), end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(names.length, 8); end.writeUInt16LE(names.length, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
+  mkdirSync(join(out, "dist"), { recursive: true }); writeFileSync(join(out, "dist", "relay.plugin"), Buffer.concat([...parts, cd, end])); written.push("dist/relay.plugin");
 }
 console.log("Built " + written.length + " files in " + out + ":\n  " + written.join("\n  "));
