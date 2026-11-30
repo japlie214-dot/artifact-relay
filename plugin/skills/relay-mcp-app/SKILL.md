@@ -21,6 +21,7 @@ Results arrive in `structuredContent` (`id`, `status`, `results`; `truncated`/`w
 
 - The host caches widget HTML by `ui://` URI and renders only URIs the server advertised at startup. A rebuilt widget needs the host restarted and a new session; server-logic changes need the node process restarted; changed tool definitions need a new session.
 - Claude Desktop's Code tab and Claude Code run local stdio servers and render widgets; claude.ai chat does not see them.
+- The widget connects only while its session is on screen, needs about 15-20 s after opening, and drops after a minute or two idle or backgrounded: when `relay_send` says no widget is connected, bring the session window to the front, wait 20 s, send once.
 - The widget polls about once a second, so a step can start up to a second late; it works while `visibilityState` is "hidden".
 - Claude Desktop rewrites `claude_desktop_config.json` on quit: the person edits it with Desktop closed, and you show the exact entry and wait for their yes.
 

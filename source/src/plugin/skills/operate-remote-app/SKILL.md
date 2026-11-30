@@ -12,7 +12,7 @@ The page runs commands you write to its private channel and writes back results.
 1. **Look.** Command `[{"action":"ping"}]`. Done when `results[0].lock` says free or yours. Held by another session: wait and ping again; `takeover` is the person's call.
 2. **Read.** `[{"action":"read"}]`. Done when every control you will touch appears with its selector.
 3. **Act and check.** Send fills, clicks, `wait_for` the visible end state, then `read`. Done when the final status is `done`, every step's `accepted`/`ok` holds and `warning` is empty or understood.
-4. **Release.** `"release": true` on the last command. Done when a ping shows the lock free.
+4. **Release.** `"release": true` on the last command, one that has a real step (a ping-only command never takes the app, so it never releases it). Done when a ping shows the lock free. An agent that skips this blocks every other agent for two minutes.
 
 ## Writing a command
 
@@ -22,7 +22,7 @@ The page runs commands you write to its private channel and writes back results.
 {"status":"pending","steps":[{"action":"fill","selector":"#name","value":"Ada"},{"action":"click","selector":"#greet"},{"action":"wait_for","selector":"#greeting","timeoutMs":5000},{"action":"read"}]}
 ```
 
-Read the answer at `data/users/me/rc/res/<same id>`; retry for up to a minute. Screenshots are in `data/users/me/rc/snap/<id>`; decode with the kit's `decode-snap.mjs`.
+Read the answer with `get` at `data/users/me/rc/res/<same id>` (or `list` on `res` to see everything); retry for up to a minute. `read` also shows state left by earlier sessions. Screenshots are in `data/users/me/rc/snap/<id>`; decode with the kit's `decode-snap.mjs`.
 
 ## Who you are
 
