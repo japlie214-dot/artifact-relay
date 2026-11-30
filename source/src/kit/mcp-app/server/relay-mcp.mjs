@@ -40,7 +40,7 @@ export function buildRelaySendSchema(z, maxWaitMs = 30_000) {
   const wait = z.number().int().min(0).max(maxWaitMs).optional();
   return z.strictObject({
     steps: z.array(buildStepSchema(z)).min(1).max(40),
-    agent: z.string().min(1).max(60),
+    agent: z.string().min(1).max(60).optional(),
     release: z.boolean().optional(),
     takeover: z.boolean().optional(),
     expires: z.number().int().optional(),
@@ -150,6 +150,7 @@ export function registerRelay(server, {
       + "if it has not finished, call relay_result with the returned id. A widget must be open and polling: call the app's open tool first.",
     inputSchema: buildRelaySendSchema(z, maxWaitMs),
   }, async ({ waitMs, ...command }) => {
+    if (!command.agent && !command.session) return fail("Say who you are: set \"agent\" to your session name (the Artifact Relay plugin hook normally stamps your session id, so this means the hook is not active).", { code: "agent_required" });
     if (!(await until(connected, 3_000))) {
       trace("send", "refused: no widget connected");
       return fail(
